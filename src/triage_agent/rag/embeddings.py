@@ -26,7 +26,7 @@ class Embedder:
 
     @property
     def dimension(self) -> int:
-        return self._load().get_sentence_embedding_dimension()
+        return self._load().get_embedding_dimension()
 
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
         vectors = self._load().encode(texts, normalize_embeddings=True)

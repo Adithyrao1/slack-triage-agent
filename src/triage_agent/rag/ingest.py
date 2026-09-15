@@ -1,4 +1,4 @@
-"""Load the knowledge base (paraphrased postmortems + runbooks) into OpenSearch.
+"""Load the knowledge base (paraphrased postmortems + runbooks) into the FAISS index.
 
 Expects markdown files under data/knowledge_base/{postmortems,runbooks}/ with
 YAML frontmatter (doc_id, title, category) followed by the body text. Run as:
@@ -51,14 +51,13 @@ def main() -> None:
 
     embedder = get_embedder()
     store = get_vector_store()
-    store.ensure_index(dimension=embedder.dimension)
 
     vectors = embedder.embed_texts([d["text"] for d in docs])
     for doc, vector in zip(docs, vectors, strict=True):
         doc["embedding"] = vector
 
-    store.upsert_documents(docs)
-    print(f"Ingested {len(docs)} documents into index '{store._settings.opensearch_index}'.")
+    store.rebuild(docs, dimension=embedder.dimension)
+    print(f"Ingested {len(docs)} documents into '{store._settings.vector_store_dir}'.")
 
 
 if __name__ == "__main__":

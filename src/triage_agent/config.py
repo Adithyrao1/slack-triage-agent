@@ -28,14 +28,8 @@ class Settings(BaseSettings):
     embedding_provider: str = Field(default="sentence-transformers")
     embedding_model_name: str = Field(default="sentence-transformers/all-MiniLM-L6-v2")
 
-    # --- Vector store (OpenSearch) ---
-    opensearch_host: str = Field(default="localhost")
-    opensearch_port: int = Field(default=9200)
-    opensearch_use_ssl: bool = Field(default=False)
-    opensearch_verify_certs: bool = Field(default=False)
-    opensearch_user: str | None = Field(default=None)
-    opensearch_password: str | None = Field(default=None)
-    opensearch_index: str = Field(default="incident-kb")
+    # --- Vector store (FAISS, persisted to disk locally / S3 in AWS) ---
+    vector_store_dir: str = Field(default="data/vector_store")
 
     # --- Triage thresholds ---
     confidence_threshold: float = Field(default=0.6)
