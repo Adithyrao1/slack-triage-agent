@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+mlruns/
+mlartifacts/
+eval_predictions.json
+.terraform/
+*.tfstate
+*.tfstate.*
+.ruff_cache/
