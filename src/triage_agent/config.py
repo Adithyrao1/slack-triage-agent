@@ -32,7 +32,6 @@ class Settings(BaseSettings):
     vector_store_dir: str = Field(default="data/vector_store")
 
     # --- Triage thresholds ---
-    confidence_threshold: float = Field(default=0.6)
     high_severity_levels: tuple[str, ...] = Field(default=("high", "critical"))
     retrieval_top_k: int = Field(default=4)
 
@@ -40,6 +39,19 @@ class Settings(BaseSettings):
     slack_bot_token: str = Field(default="")
     slack_signing_secret: str = Field(default="")
     slack_app_token: str | None = Field(default=None)
+
+    # --- Thread state (idempotency + clarify/severity-intake accumulation) ---
+    # "memory" is a single-process in-memory dict, fine for local Socket Mode dev where one
+    # long-running process holds everything. Lambda spins up separate, short-lived execution
+    # environments, so production must use "dynamodb" instead -- in-memory state there would
+    # silently drop duplicate-detection and forget any pending clarifying question.
+    store_backend: str = Field(default="memory")
+    dynamodb_idempotency_table: str = Field(default="triage-agent-idempotency")
+    dynamodb_thread_context_table: str = Field(default="triage-agent-thread-context")
+
+    # --- On-call directory (category -> Slack ID to tag on escalation) ---
+    on_call_directory_path: str = Field(default="data/on_call_directory.json")
+    dynamodb_on_call_table: str = Field(default="triage-agent-on-call")
 
     # --- Eval / tracking ---
     mlflow_tracking_uri: str = Field(default="file:./mlruns")

@@ -28,7 +28,7 @@ class TriageState(TypedDict, total=False):
     # produced by draft_response_node
     response: Optional[TriageResponse]
 
-    # produced by clarify_node
+    # produced by severity_intake_node
     clarifying_question: Optional[str]
 
     # routing flags, set along the way

@@ -11,3 +11,4 @@ data/vector_store/
 *.tfstate
 *.tfstate.*
 .ruff_cache/
+PROGRESS.md

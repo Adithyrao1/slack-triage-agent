@@ -2,7 +2,7 @@
 doc_id: rb-database-backup-restore
 title: Database backup failure / restore verification
 category: database
-source: paraphrased from common public SRE on-call runbook structure (e.g. incident-response-runbooks-style playbooks)
+source: "paraphrased from common public SRE on-call runbook structure (e.g. incident-response-runbooks-style playbooks)"
 ---
 1. Confirm scope: identify which database(s)/replica(s) are affected and whether the issue is
    replication lag, a failed backup job, or an active data-loss event. Do not run any destructive

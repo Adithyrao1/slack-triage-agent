@@ -25,6 +25,20 @@ Paraphrased summary of the incident: what happened, root cause, impact/duration,
 
 `category` must be one of the `Category` values in `src/triage_agent/models.py`.
 
-Status: only placeholder example docs are checked in so far (`postmortems/example.md`,
-`runbooks/example.md`) to prove the ingest format. The full ~20-25 postmortem + matched runbook
-corpus is curated in a follow-up session.
+Status: full corpus populated — 21 postmortems + 7 runbooks (28 docs total) spanning
+config_error, database, hardware_infra, race_condition_failover, networking, and security,
+sourced from real public postmortems/blogs (Cloudflare, AWS, GitHub, GitLab, OVHcloud, Google
+Cloud, Meta, Capital One, Knight Capital, CircleCI, Basecamp, Salesforce, Foursquare, DynamoDB)
+and real runbook repos (durrello/incident-response-runbooks, Scoutflo-SRE-Playbooks,
+aws-samples/aws-incident-response-playbooks, AWS Well-Architected Framework) where a good public
+match existed; one runbook (`rb-race_condition_failover-splitbrain-recovery.md`) is
+clearly-labeled synthetic since no public split-brain-recovery runbook was found. Every file's
+`source` frontmatter field cites where it came from.
+
+Two duplicate incidents were caught and deduped after independent research agents each sourced
+the same real event into two different categories: GitHub's Oct 2018 network-partition/split-brain
+incident (kept under `race_condition_failover`, removed from `networking`) and Cloudflare's July
+17, 2020 backbone-router incident (kept under `config_error` as the better root-cause fit, removed
+from `networking`) — this is why `networking` ends up with only 2 postmortems rather than being
+even with the other categories. `golden_set.jsonl` is now populated (see
+`data/golden_set/README.md`).

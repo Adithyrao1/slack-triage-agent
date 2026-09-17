@@ -2,7 +2,7 @@
 doc_id: pm-gitlab-2017-db-deletion
 title: Engineer accidentally deletes production database directory during a live incident
 category: database
-source: GitLab's public 2017-01-31 postmortem (paraphrased, not verbatim)
+source: "GitLab's public 2017-01-31 postmortem (paraphrased, not verbatim)"
 ---
 While responding to replication lag caused by spam-related load on the primary database, an
 on-call engineer tried to clear a stalled secondary replica's data directory to force a resync.

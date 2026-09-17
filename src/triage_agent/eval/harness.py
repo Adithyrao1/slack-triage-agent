@@ -74,7 +74,6 @@ def run_eval(golden_set_path: str | None = None) -> dict:
                 "pred_severity": classification.severity,
                 "true_category": example.category,
                 "pred_category": classification.category,
-                "confidence": classification.confidence,
                 "needs_clarification": result.get("needs_clarification", False),
                 "escalated": result.get("escalated", False),
             }
@@ -98,7 +97,6 @@ def run_eval(golden_set_path: str | None = None) -> dict:
                 "llm_provider": settings.llm_provider,
                 "llm_model": settings.llm_model,
                 "embedding_model_name": settings.embedding_model_name,
-                "confidence_threshold": settings.confidence_threshold,
                 "retrieval_top_k": settings.retrieval_top_k,
             }
         )
