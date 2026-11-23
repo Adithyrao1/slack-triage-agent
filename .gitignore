@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 .env
 mlruns/
+mlflow.db
 mlartifacts/
 eval_predictions.json
 data/vector_store/
@@ -12,3 +13,5 @@ data/vector_store/
 *.tfstate.*
 .ruff_cache/
 PROGRESS.md
+# Local experiment notes
+docs/experiments/category-embedding-comparison.md

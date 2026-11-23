@@ -54,7 +54,7 @@ class Settings(BaseSettings):
     dynamodb_on_call_table: str = Field(default="triage-agent-on-call")
 
     # --- Eval / tracking ---
-    mlflow_tracking_uri: str = Field(default="file:./mlruns")
+    mlflow_tracking_uri: str = Field(default="sqlite:///mlflow.db")  # MLflow 3 deprecated the file store
     mlflow_experiment_name: str = Field(default="incident-triage")
     golden_set_path: str = Field(default="data/golden_set/golden_set.jsonl")
 
