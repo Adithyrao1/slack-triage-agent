@@ -124,6 +124,8 @@ F1 and recall, a confusion matrix, per-item predictions and seconds per example.
   part of the ceiling is label ambiguity. Reviewing those labels is still to do.
 - Still open: the LLM leg, more embedding models, and a severity version of the same comparison.
 
+MLflow screenshots of these runs are in `docs/screenshots/mlflow/`.
+
 ```bash
 uv run python -m triage_agent.eval.category_baselines \
     --embedding-models sentence-transformers/all-MiniLM-L6-v2 BAAI/bge-small-en-v1.5
