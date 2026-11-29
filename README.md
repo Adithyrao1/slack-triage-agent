@@ -1,129 +1,163 @@
-# Slack-Native Incident Triage Multi-Agent System
+# Slack Incident Triage Agent
 
-A LangGraph multi-agent pipeline that triages incident reports posted in Slack: classifies
-severity/category, asks a clarifying question when it isn't confident, escalates high-severity
-incidents, and drafts a response grounded in a RAG knowledge base of paraphrased real postmortems
-and remediation runbooks.
+A LangGraph pipeline that triages incident reports posted in Slack. It classifies category and
+severity, asks follow-up questions when severity signals are missing, tags the on-call owner for
+high-severity incidents, and drafts a response grounded in a RAG knowledge base of paraphrased
+postmortems and remediation runbooks.
 
-See [CLAUDE.md](CLAUDE.md) for the full project brief/requirements this was built against.
+See [CLAUDE.md](CLAUDE.md) for the project brief.
 
-## Architecture (current implementation)
+## Pipeline
 
 ```
-Slack message --> classify --(confidence < threshold)--> clarify --> reply, END
-                     |                                                (dead end for now — see
-                     |                                                 target design below)
-                     |--(severity high/critical)--> escalate --> retrieve --> draft --> reply
-                     |
-                     '--(else)---------------------> retrieve --> draft --> reply
+Slack message
+  |
+  v
+dedupe on event_id; ignore bot posts; is this a reply in a pending thread?
+  |         yes: prepend the stored report, so the graph sees everything so far
+  v
+classify  (LLM -> category, preliminary severity, 3 severity signals)
+  |
+  +-- classification failed ---------------------------> escalate
+  +-- any signal unknown (blast radius / duration / data loss)
+  |        --> severity_intake: ask for the missing ones, save the thread, END
+  +-- all signals known
+           --> finalize_severity  (LLM applies the severity rubric to the signals)
+                 +-- failed, or severity is high / critical --> escalate
+                 +-- otherwise ----------------------------> retrieve
+
+escalate  -> retrieve -> draft -> reply (tags the on-call owner for the category)
+retrieve  -> draft -> reply
 ```
 
-- **Orchestration**: LangGraph (`src/triage_agent/graph/`) — `classify` always runs first;
-  `route_after_classification` is the single place the conditional routing lives. A
-  classification failure also fails safe into `escalate` rather than silently dropping the
-  report.
-- **LLM**: provider-agnostic client (`src/triage_agent/llm/client.py`) over any OpenAI-compatible
-  endpoint, defaulting to DeepSeek. Every call asks for a Pydantic schema
-  (`src/triage_agent/models.py`) and validates the response, retrying a few times before failing
-  loudly — no free-text parsing.
-- **RAG**: local sentence-transformers embeddings (`src/triage_agent/rag/embeddings.py`) into a
-  FAISS index (`src/triage_agent/rag/vectorstore.py`) — no server to run; the index + metadata
-  persist as plain files (`data/vector_store/`, gitignored) that will live in S3 for the AWS
-  deployment. `src/triage_agent/rag/ingest.py` loads `data/knowledge_base/{postmortems,runbooks}/*.md`.
-- **Slack**: Bolt app (`src/triage_agent/slack/app.py`), Socket Mode for local dev (no public
-  URL needed), an in-memory idempotency store keyed on Slack's `event_id` so retried deliveries
-  don't double-triage, and a guaranteed reply (even on failure) so a thread never hangs.
-- **Eval**: `src/triage_agent/eval/harness.py` scores the graph against
-  `data/golden_set/golden_set.jsonl` and logs params/metrics/predictions to MLflow
-  (`mlruns/` locally) so prompt/model/retrieval changes are comparable over time.
+Step by step:
 
-## Target architecture (design — not yet implemented)
+1. **Intake (Slack layer).** The event ID is checked against an idempotency store so Slack's
+   redeliveries are dropped. Bot posts are ignored. A reply inside a thread that is waiting on
+   answers has the stored original report prepended to it. Any other message starts a fresh run.
+2. **classify.** One structured LLM call returns a category (`config_error`, `database`,
+   `hardware_infra`, `race_condition_failover`, `networking`, `security`, `other`), a preliminary
+   severity, and three severity signals: blast radius, estimated duration and data loss. A signal
+   is left unknown unless the report states or clearly implies it. Category is never gated on
+   confidence; it is always the best guess.
+3. **Routing after classify.**
+   - Classification failed: go to `escalate`, so a human sees it.
+   - Any signal unknown: go to `severity_intake`.
+   - All signals known: go to `finalize_severity`.
+4. **severity_intake.** Builds one question per missing signal, posts them in the thread and
+   stores the report text for that thread. The run ends here.
+5. **finalize_severity.** A second LLM call decides the final severity using only the severity
+   rubric (in `graph/nodes.py`) and the known signals, not the tone of the report.
+6. **Routing after severity.** `high` and `critical` (configurable via `high_severity_levels`)
+   or a failed call go to `escalate`. Everything else goes to `retrieve`.
+7. **escalate.** Marks the run as escalated. The Slack reply tags whoever owns the category in
+   `data/on_call_directory.json` (a user, or a user group if the ID starts with `S`), or falls
+   back to "paging on-call".
+8. **retrieve.** Embeds the report and searches FAISS separately for postmortems and runbooks,
+   filtered to the classified category, `retrieval_top_k` each.
+9. **draft.** A structured LLM call writes a summary, ordered recommended actions and the
+   postmortems and runbooks it used, only from the retrieved context.
+10. **Reply.** Posted in the thread. If anything raises, a fallback message asks an on-call
+    engineer to look manually, so a thread never hangs.
 
-Finalized design for the next round of work, ahead of writing the code:
+### Example
 
-![Graph flow](docs/architecture/graph-flow.svg)
+Round 1, the engineer posts:
 
-- **Clarify becomes a real loop, not a dead end.** Uses LangGraph's `interrupt()` +
-  a checkpointer keyed by the Slack thread's `ts`, so the run genuinely pauses and resumes when
-  the human replies in-thread, instead of the current graph treating every reply as a brand-new,
-  context-free invocation.
-- **Escalate notifies by role, not just a flag.** A small on-call directory maps
-  category + severity to a responsible person/group, notified over Slack (no email — avoids
-  standing up SES for something Slack already solves natively).
-- **Retrieval gets a quality gate.** After `retrieve`, a routing check on the top similarity score
-  decides between `draft` (confident match) and an honest "no close match found" reply — instead
-  of always drafting a recommendation, even from irrelevant retrieved documents.
-- **Knowledge-base curation loop**, triggered when that gate finds nothing relevant: the category
-  owner is asked for a remedy, an LLM normalizes their raw reply into a structured runbook draft,
-  and `kb_approvers` review it via Slack Block Kit buttons. Approved → embedded and appended to the
-  FAISS index, written to S3. Rejected → discarded, with the approver's reason passed back so the
-  submitter can revise and resubmit — no separate review states to track beyond that.
+> prod-api is returning 500s for every customer. Primary Postgres is at max_connections and
+> new connections are being refused.
 
-![AWS architecture](docs/architecture/aws-architecture.svg)
+- `classify` returns category `database`, blast radius `global_all_users`, duration unknown,
+  data loss unknown.
+- Two signals are missing, so `severity_intake` replies with questions about estimated duration
+  and data loss, and the thread is saved.
 
-- Slack's Events API + interactivity payloads hit API Gateway → a container-image Lambda running
-  the same Bolt app (bundles sentence-transformers, so it needs a container image rather than a
-  zip package).
-- No vector database server at all: the FAISS index + metadata are just files in the same S3
-  bucket as the KB corpus, loaded into Lambda memory at cold start. No EC2, no VPC, no managed
-  search domain — one less category of thing to provision, pay for, or forget to tear down.
-- DynamoDB holds the three bits of durable key-value state that don't fit an in-memory dict once
-  there's more than one Lambda instance: Slack event idempotency, LangGraph checkpoints for the
-  clarify loop, and pending KB-gap records.
-- The KB-approval path is decoupled through SQS (+ DLQ): approving a runbook enqueues the
-  embed-and-append work to a second Lambda, so a slow embedding call can't stall the Slack
-  button-click ack, and a failed write lands in the DLQ instead of silently vanishing.
-- Estimated cost at demo traffic: every component here — API Gateway, Lambda x2, SQS, DynamoDB,
-  S3, SSM — is within AWS's free tier or a few cents/month. Nothing in this design bills while
-  idle, so there's no "remember to stop the instance" step between demos.
+Round 2, the engineer replies in the thread: "about 40 minutes so far, no data loss".
 
-## Status
+- The stored report and the reply are combined and re-run from `classify`. All three signals are
+  now known: global, 40 minutes, no data loss.
+- `finalize_severity` applies the rubric: broad reach, under 2 hours, no data loss, so `high`.
+- High severity routes to `escalate`, and the reply tags the owner for `database`.
+- `retrieve` pulls database postmortems and the connection-exhaustion runbook.
+- `draft` replies with the severity and category, a summary, numbered actions from the runbook,
+  and the similar incidents and runbooks it drew from.
 
-Scaffolded and wired end-to-end with placeholder content; not yet populated with the real
-corpus/credentials, and not yet updated to match the target design above:
+If round 1 had also stated the duration and that no data was lost, the graph would have skipped
+the questions and gone straight from `classify` to `finalize_severity`.
 
-- [x] Repo structure, config, LLM client, RAG plumbing, LangGraph pipeline, Slack app, eval
-      harness — all in place and unit-tested (routing logic + idempotency).
-- [x] One example postmortem + runbook checked in to prove the ingest format.
-- [x] Target architecture finalized (clarify loop, role-based escalation, retrieval gate, KB-gap
-      curation flow, AWS deployment shape) — see diagrams above; not yet implemented in code.
-- [ ] Full ~20-25 postmortem + matched runbook corpus, paraphrased from real sources.
-- [ ] `data/golden_set/golden_set.jsonl` populated with real derived labels.
-- [ ] Real Slack test workspace + app (none exists yet).
-- [ ] Terraform / AWS deployment (`infra/terraform/README.md` has the rough plan only).
+## Components
 
-## Local setup
+- **Graph** (`src/triage_agent/graph/`): LangGraph. `build.py` holds the wiring, `nodes.py` the
+  node logic and routing functions.
+- **LLM** (`llm/client.py`): any OpenAI-compatible endpoint, configured through env vars
+  (DeepSeek by default). Every call is validated against a Pydantic schema and retried on
+  malformed output.
+- **RAG** (`rag/`): sentence-transformers embeddings in a local FAISS index. `rag/ingest.py`
+  builds it from `data/knowledge_base/`: paraphrased postmortems and matching runbooks.
+- **Slack** (`slack/`): Bolt app over Socket Mode, with in-memory idempotency and thread-context
+  stores.
+- **Eval** (`eval/`): `harness.py` scores the graph against `data/golden_set/` (21 labeled
+  incidents) and logs to MLflow. `category_baselines.py` compares majority class,
+  embeddings + logistic regression, and the LLM classifier on a 120-item eval set
+  (`data/eval_set/`).
 
-Requires [uv](https://docs.astral.sh/uv/) and an API key for your chosen LLM provider. No Docker
-needed — the vector store is an in-process FAISS index, not a service to run.
+## Category classification experiment (in progress)
+
+Compares ways of predicting the incident category on the 120-item eval set
+(`data/eval_set/eval_set.jsonl`, 6 categories, synthetic reports not derived from the KB).
+Embedding classifiers are L2-normalized embeddings into logistic regression (C=10), scored with
+stratified 5-fold cross-validation repeated over 10 seeds. Each method is one MLflow run
+(experiment `category-baselines`) logging accuracy, macro-F1 with its std across seeds, per-class
+F1 and recall, a confusion matrix, per-item predictions and seconds per example.
+
+| Method | Accuracy | Macro-F1 (mean +/- std) | Embed s/example (CPU) |
+|---|---|---|---|
+| Majority class | 0.175 | 0.050 | - |
+| all-MiniLM-L6-v2 + LogReg | 0.701 | 0.702 +/- 0.021 | 0.015 |
+| bge-small-en-v1.5 + LogReg | 0.688 | 0.686 +/- 0.031 | 0.033 |
+| LLM zero-shot (`classify_node`) | not run yet | not run yet | not run yet |
+
+- bge-small is not better than MiniLM (1.6 points lower, inside seed noise) and about 2x slower,
+  so MiniLM stays the default.
+- Both embedding models confuse `networking` with `config_error`, `database` with
+  `race_condition_failover`, and `hardware_infra` with `database` or `networking`.
+- 20 items are misclassified by both models on every seed; some plausibly fit two categories, so
+  part of the ceiling is label ambiguity. Reviewing those labels is still to do.
+- Still open: the LLM leg, more embedding models, and a severity version of the same comparison.
+
+MLflow screenshots are in `docs/screenshots/mlflow/`.
 
 ```bash
-cp .env.example .env   # fill in LLM_API_KEY at minimum
+uv run python -m triage_agent.eval.category_baselines \
+    --embedding-models sentence-transformers/all-MiniLM-L6-v2 BAAI/bge-small-en-v1.5
+```
+
+## Setup
+
+Requires [uv](https://docs.astral.sh/uv/) and an API key for your LLM provider.
+
+```bash
+cp .env.example .env   # set LLM_API_KEY and the Slack tokens
 uv sync
 uv run pytest -q
 ```
 
-Ingest the knowledge base (builds `data/vector_store/`):
+Build the vector index:
 
 ```bash
 uv run python -m triage_agent.rag.ingest
 ```
 
-Run the eval harness (needs `data/golden_set/golden_set.jsonl` populated first):
+Run the eval harness and view results:
 
 ```bash
 uv run python -m triage_agent.eval.harness
-uv run mlflow ui  # view tracked runs at http://localhost:5000
+uv run python -m triage_agent.eval.category_baselines
+uv run mlflow ui
 ```
 
-Run the Slack app locally (needs a Slack app + Socket Mode enabled — see status above):
+Run the Slack app (needs a Slack app with Socket Mode enabled):
 
 ```bash
 uv run python -m triage_agent
 ```
-
-## Deployment
-
-Not yet stood up. Per project ground rules, Terraform for any billed AWS resource comes with an
-estimated monthly cost stated up front before provisioning anything — see
-`infra/terraform/README.md` for the current (unbuilt) plan.

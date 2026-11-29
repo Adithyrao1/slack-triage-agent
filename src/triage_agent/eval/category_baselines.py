@@ -125,6 +125,17 @@ def seed_stats(y_true: list[str], all_preds: list[list[str]]) -> dict:
             "macro_f1_per_seed": [float(x) for x in f1]}
 
 
+def _git_dirty() -> bool | str:
+    import subprocess
+
+    try:
+        out = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"],
+                             capture_output=True, text=True, timeout=10, check=True).stdout
+        return bool(out.strip())
+    except Exception:
+        return "unknown"
+
+
 def log_run(name: str, rows: list[dict], preds: list[str], params: dict, sec_per_example: float,
             all_preds: list[list[str]], eval_set_path: str, experiment: str, tracking_uri: str) -> dict:
     import mlflow
@@ -137,6 +148,7 @@ def log_run(name: str, rows: list[dict], preds: list[str], params: dict, sec_per
     mlflow.set_tracking_uri(tracking_uri)
     mlflow.set_experiment(experiment)
     with mlflow.start_run(run_name=name):
+        mlflow.set_tag("git_dirty", str(_git_dirty()))  # MLflow logs the commit but not whether the tree was clean
         mlflow.log_params({"method": name.split(":")[0], "task": "category", "n_examples": len(rows),
                            "eval_set": eval_set_path, **params})
         mlflow.log_metrics({"accuracy": stats["accuracy_mean"], "macro_f1": stats["macro_f1_mean"],
@@ -168,9 +180,12 @@ def main() -> None:
     ap.add_argument("--folds", type=int, default=5)
     ap.add_argument("--seeds", type=int, default=10, help="repeated-CV seeds for the embedding classifier")
     ap.add_argument("--out", default=None, help="write full results (metrics, predictions) to this JSON file")
+    ap.add_argument("--limit", type=int, default=None, help="only use the first N rows (smoke tests; log to a throwaway --experiment)")
     args = ap.parse_args()
 
     rows = load_eval_set(args.eval_set)
+    if args.limit:
+        rows = rows[: args.limit]
     jobs: list[tuple[str, callable]] = []
     if "majority" in args.methods:
         jobs.append(("majority", lambda: predict_majority(rows)))

@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     embedding_provider: str = Field(default="sentence-transformers")
     embedding_model_name: str = Field(default="sentence-transformers/all-MiniLM-L6-v2")
 
-    # --- Vector store (FAISS, persisted to disk locally / S3 in AWS) ---
+    # --- Vector store (FAISS, persisted to disk) ---
     vector_store_dir: str = Field(default="data/vector_store")
 
     # --- Triage thresholds ---
@@ -40,18 +40,8 @@ class Settings(BaseSettings):
     slack_signing_secret: str = Field(default="")
     slack_app_token: str | None = Field(default=None)
 
-    # --- Thread state (idempotency + clarify/severity-intake accumulation) ---
-    # "memory" is a single-process in-memory dict, fine for local Socket Mode dev where one
-    # long-running process holds everything. Lambda spins up separate, short-lived execution
-    # environments, so production must use "dynamodb" instead -- in-memory state there would
-    # silently drop duplicate-detection and forget any pending clarifying question.
-    store_backend: str = Field(default="memory")
-    dynamodb_idempotency_table: str = Field(default="triage-agent-idempotency")
-    dynamodb_thread_context_table: str = Field(default="triage-agent-thread-context")
-
     # --- On-call directory (category -> Slack ID to tag on escalation) ---
     on_call_directory_path: str = Field(default="data/on_call_directory.json")
-    dynamodb_on_call_table: str = Field(default="triage-agent-on-call")
 
     # --- Eval / tracking ---
     mlflow_tracking_uri: str = Field(default="sqlite:///mlflow.db")  # MLflow 3 deprecated the file store

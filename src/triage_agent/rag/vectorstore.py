@@ -3,8 +3,7 @@
 No server to run: at this corpus size (a few dozen paraphrased postmortems +
 runbooks), an in-process exact-search index outperforms the cost/ops of a
 dedicated search engine. One flat index + a metadata sidecar per doc_type,
-persisted as plain files (`vector_store_dir` locally; the same files live in
-S3 for the AWS deployment and get loaded into Lambda memory at cold start).
+persisted as plain files under `vector_store_dir`.
 
 Metadata filtering (by `category`) isn't native to FAISS, so instead of
 fighting its selector API we just rank the whole (tiny) per-doc_type index

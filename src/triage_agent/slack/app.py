@@ -21,16 +21,18 @@ from slack_bolt import App
 
 from triage_agent.config import get_settings
 from triage_agent.graph.build import build_graph
-from triage_agent.slack.stores import get_idempotency_store, get_on_call_directory, get_thread_context_store
+from triage_agent.slack.idempotency import InMemoryIdempotencyStore
+from triage_agent.slack.on_call_directory import JsonFileOnCallDirectory
+from triage_agent.slack.thread_context_store import InMemoryThreadContextStore
 
 logger = logging.getLogger(__name__)
 
 settings = get_settings()
 app = App(token=settings.slack_bot_token, signing_secret=settings.slack_signing_secret)
 graph = build_graph()
-idempotency_store = get_idempotency_store()
-thread_context_store = get_thread_context_store()
-on_call_directory = get_on_call_directory()
+idempotency_store = InMemoryIdempotencyStore()
+thread_context_store = InMemoryThreadContextStore()
+on_call_directory = JsonFileOnCallDirectory(settings.on_call_directory_path)
 
 
 @app.middleware
@@ -115,11 +117,7 @@ def _format_reply(result: dict) -> str:
 
 
 def main() -> None:
-    """Local dev entrypoint: Socket Mode, so no public URL/tunnel is needed.
-
-    Production instead uses `lambda_handler.py`, which fronts this same `app` with Bolt's AWS
-    Lambda adapter behind API Gateway -- see that module and `infra/` (Terraform).
-    """
+    """Local dev entrypoint: Socket Mode, so no public URL/tunnel is needed."""
     logging.basicConfig(level=logging.INFO, force=True)
     # Bolt's own logger snapshots the root level at App() construction time (import time,
     # before this function ever runs) rather than following it live, so basicConfig alone
