@@ -94,10 +94,11 @@ the questions and gone straight from `classify` to `finalize_severity`.
   builds it from `data/knowledge_base/`: paraphrased postmortems and matching runbooks.
 - **Slack** (`slack/`): Bolt app over Socket Mode, with in-memory idempotency and thread-context
   stores.
-- **Eval** (`eval/`): `harness.py` scores the graph against `data/golden_set/` (21 labeled
-  incidents) and logs to MLflow. `category_baselines.py` compares majority class,
-  embeddings + logistic regression, and the LLM classifier on a 120-item eval set
-  (`data/eval_set/`).
+- **Eval** (`eval/`): `data/eval_set/` holds 120 labeled reports (severity and category), none
+  derived from the KB so retrieval can't see the answer. Labels are synthetic and rubric-derived.
+  `harness.py` scores the full graph and logs to MLflow, reporting preliminary and final severity
+  accuracy separately. `category_baselines.py` compares majority class, embeddings + logistic
+  regression, and the LLM classifier on the category task.
 
 ## Category classification experiment (in progress)
 
@@ -122,8 +123,6 @@ F1 and recall, a confusion matrix, per-item predictions and seconds per example.
 - 20 items are misclassified by both models on every seed; some plausibly fit two categories, so
   part of the ceiling is label ambiguity. Reviewing those labels is still to do.
 - Still open: the LLM leg, more embedding models, and a severity version of the same comparison.
-
-MLflow screenshots are in `docs/screenshots/mlflow/`.
 
 ```bash
 uv run python -m triage_agent.eval.category_baselines \

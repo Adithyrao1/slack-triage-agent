@@ -17,3 +17,7 @@ PROGRESS.md
 docs/experiments/category-embedding-comparison.md
 
 CLAUDE.md
+*.docx
+~$*
+docs/**/*.png
+docs/**/*.svg

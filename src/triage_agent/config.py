@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     # --- Eval / tracking ---
     mlflow_tracking_uri: str = Field(default="sqlite:///mlflow.db")  # MLflow 3 deprecated the file store
     mlflow_experiment_name: str = Field(default="incident-triage")
-    golden_set_path: str = Field(default="data/golden_set/golden_set.jsonl")
+    eval_set_path: str = Field(default="data/eval_set/eval_set.jsonl")
 
 
 @lru_cache

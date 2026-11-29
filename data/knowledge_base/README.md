@@ -3,8 +3,8 @@
 Two document types, one retrieval index (`triage_agent.rag.ingest`), filterable by `doc_type`:
 
 - `postmortems/` — paraphrased summaries of real public incident postmortems (danluu/post-mortems,
-  Cloudflare/GitHub/CircleCI/incident.io engineering blogs, etc.). Golden eval labels
-  (`severity`/`category`) are derived from each postmortem's actually reported impact and duration.
+  Cloudflare/GitHub/CircleCI/incident.io engineering blogs, etc.). Severity and category come from each
+  postmortem's actually reported impact and duration.
 - `runbooks/` — paraphrased generic remediation runbooks matched to the categories the postmortems
   cover, so retrieval can surface "similar past incident" + "general remediation procedure"
   together. A runbook may be clearly-labeled synthetic only where no good public match exists for a
@@ -40,5 +40,4 @@ the same real event into two different categories: GitHub's Oct 2018 network-par
 incident (kept under `race_condition_failover`, removed from `networking`) and Cloudflare's July
 17, 2020 backbone-router incident (kept under `config_error` as the better root-cause fit, removed
 from `networking`) — this is why `networking` ends up with only 2 postmortems rather than being
-even with the other categories. `golden_set.jsonl` is now populated (see
-`data/golden_set/README.md`).
+even with the other categories.
