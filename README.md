@@ -5,8 +5,6 @@ severity, asks follow-up questions when severity signals are missing, tags the o
 high-severity incidents, and drafts a response grounded in a RAG knowledge base of paraphrased
 postmortems and remediation runbooks.
 
-See [CLAUDE.md](CLAUDE.md) for the project brief.
-
 ## Pipeline
 
 ```
