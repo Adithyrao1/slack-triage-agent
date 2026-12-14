@@ -114,7 +114,7 @@ F1 and recall, a confusion matrix, per-item predictions and seconds per example.
 | Majority class | 0.175 | 0.050 | - |
 | all-MiniLM-L6-v2 + LogReg | 0.701 | 0.702 +/- 0.021 | 0.015 |
 | bge-small-en-v1.5 + LogReg | 0.688 | 0.686 +/- 0.031 | 0.033 |
-| LLM zero-shot (`classify_node`) | not run yet | not run yet | not run yet |
+| LLM zero-shot (`classify_node`, qwen2.5:7b-instruct via Ollama, CPU) | 0.725 (single run) | 0.773 (single run) | 28.8 (full LLM call, not embed-only) |
 
 - bge-small is not better than MiniLM (1.6 points lower, inside seed noise) and about 2x slower,
   so MiniLM stays the default.
@@ -122,7 +122,12 @@ F1 and recall, a confusion matrix, per-item predictions and seconds per example.
   `race_condition_failover`, and `hardware_infra` with `database` or `networking`.
 - 20 items are misclassified by both models on every seed; some plausibly fit two categories, so
   part of the ceiling is label ambiguity. Reviewing those labels is still to do.
-- Still open: the LLM leg, more embedding models, and a severity version of the same comparison.
+- LLM leg: qwen2.5:7b-instruct scores 0.725 accuracy, about 2.4 points above MiniLM + LogReg, but this
+  is one deterministic pass with no seed spread, so treat it as roughly on par. It predicted `other` for
+  13 reports (a class absent from the eval set) and returned invalid output once (`error`, counted wrong).
+  The prompt lists no category definitions; the model only sees the enum in the JSON schema.
+- Still open: a prompt variant with category definitions, more embedding models, and a severity version
+  of the same comparison.
 
 MLflow screenshots of these runs are in `docs/screenshots/mlflow/`.
 
