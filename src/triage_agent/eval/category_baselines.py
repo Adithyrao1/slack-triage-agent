@@ -1,4 +1,4 @@
-"""Category-classification comparison: majority class vs embeddings+LogReg vs the LLM classifier.
+"""Category-classification comparison: majority class vs embeddings+LogReg vs NLI zero-shot vs the LLM classifier.
 
 Scope is category only (severity is a separate experiment). Every method is scored on the same
 held-out-from-the-KB eval set and logged as its own MLflow run so they can be compared side by side.
@@ -8,7 +8,7 @@ held-out-from-the-KB eval set and logged as its own MLflow run so they can be co
         --embedding-models sentence-transformers/all-MiniLM-L6-v2 BAAI/bge-small-en-v1.5
 
 Fairness note: the embedding classifier is *trained*, so it is scored with stratified k-fold
-cross-validation (each report is predicted by a model that never saw it). The LLM and majority
+cross-validation (each report is predicted by a model that never saw it). The LLM, NLI and majority
 baselines need no training and are scored on all rows. Both therefore predict every one of the
 N rows exactly once, and the metrics are directly comparable.
 """
@@ -98,6 +98,49 @@ def predict_embed_lr(
     return all_preds[0], params, embed_s, all_preds
 
 
+# Natural-language phrasings of each category for the NLI hypothesis. Same 7-way label space the
+# LLM classifier sees (including 'other', which never appears in the eval set), so the two
+# zero-shot methods are compared on equal terms.
+NLI_LABEL_PHRASES: dict[str, str] = {
+    "config_error": "a bad configuration change or deployment",
+    "database": "a database problem",
+    "hardware_infra": "a hardware or infrastructure failure",
+    "race_condition_failover": "a race condition or a failover gone wrong",
+    "networking": "a networking problem",
+    "security": "a security breach or vulnerability",
+    "other": "something else",
+}
+DEFAULT_NLI_MODEL = "facebook/bart-large-mnli"
+DEFAULT_NLI_TEMPLATE = "This incident was caused by {}."
+
+
+def predict_nli(
+    rows: list[dict], model_name: str = DEFAULT_NLI_MODEL, template: str = DEFAULT_NLI_TEMPLATE,
+    batch_size: int = 8, include_other: bool = True,
+) -> tuple[list[str], dict, float, list[list[str]]]:
+    """Zero-shot classification via an NLI model: each label becomes a hypothesis
+    ("This incident was caused by a database problem.") and the label whose hypothesis is most
+    entailed by the report wins. No training, so it is scored on all rows like the LLM."""
+    from transformers import pipeline
+
+    phrase_to_cat = {v: k for k, v in NLI_LABEL_PHRASES.items()}
+    clf = pipeline("zero-shot-classification", model=model_name, device=-1)
+    texts = [r["incident_text"] for r in rows]
+    # include_other=False is an ablation: the "something else" hypothesis is a catch-all that NLI
+    # models entail easily, so dropping it shows how much of the gap that one label causes.
+    labels = [v for k, v in NLI_LABEL_PHRASES.items() if include_other or k != "other"]
+    clf(texts[:2], candidate_labels=labels, hypothesis_template=template)  # warm-up, untimed
+
+    t0 = time.perf_counter()
+    outs = clf(texts, candidate_labels=labels, hypothesis_template=template, multi_label=False,
+               batch_size=batch_size)
+    per_example = (time.perf_counter() - t0) / len(texts)
+    preds = [phrase_to_cat[o["labels"][0]] for o in outs]
+    params = {"nli_model": model_name, "hypothesis_template": template, "n_labels": len(labels),
+              "include_other": include_other}
+    return preds, params, per_example, [preds]
+
+
 def predict_llm(rows: list[dict]) -> tuple[list[str], dict, float, list[list[str]]]:
     # Reuse the production classify node so we score the real prompt, not a lookalike.
     from triage_agent.config import get_settings
@@ -174,8 +217,11 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--eval-set", default=DEFAULT_EVAL_SET)
     ap.add_argument("--methods", nargs="+", default=["majority", "embed_lr", "llm"],
-                    choices=["majority", "embed_lr", "llm"])
+                    choices=["majority", "embed_lr", "nli", "llm"])
     ap.add_argument("--embedding-models", nargs="+", default=[DEFAULT_EMBEDDING_MODEL])
+    ap.add_argument("--nli-model", default=DEFAULT_NLI_MODEL)
+    ap.add_argument("--nli-no-other", action="store_true",
+                    help="ablation: drop the 'other' label from the NLI candidates (6 real categories only)")
     ap.add_argument("--experiment", default="category-baselines")
     ap.add_argument("--folds", type=int, default=5)
     ap.add_argument("--seeds", type=int, default=10, help="repeated-CV seeds for the embedding classifier")
@@ -192,6 +238,10 @@ def main() -> None:
     if "embed_lr" in args.methods:
         for em in args.embedding_models:
             jobs.append((f"embed_lr:{em.split('/')[-1]}", lambda em=em: predict_embed_lr(rows, em, args.folds, args.seeds)))
+    if "nli" in args.methods:
+        suffix = ":no_other" if args.nli_no_other else ""
+        jobs.append((f"nli:{args.nli_model.split('/')[-1]}{suffix}",
+                     lambda: predict_nli(rows, args.nli_model, include_other=not args.nli_no_other)))
     if "llm" in args.methods:
         jobs.append((f"llm:{settings.llm_model}", lambda: predict_llm(rows)))
 

@@ -27,3 +27,13 @@ def test_eval_set_is_well_formed():
     assert len(rows) == 120
     assert len({r["id"] for r in rows}) == 120
     assert {r["severity"] for r in rows} == {"low", "medium", "high", "critical"}
+
+
+def test_nli_labels_cover_the_category_enum_one_to_one():
+    from typing import get_args
+
+    from triage_agent.eval.category_baselines import NLI_LABEL_PHRASES
+    from triage_agent.models import Category
+
+    assert set(NLI_LABEL_PHRASES) == set(get_args(Category))
+    assert len(set(NLI_LABEL_PHRASES.values())) == len(NLI_LABEL_PHRASES)  # phrases must map back uniquely
